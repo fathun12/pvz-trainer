@@ -1,0 +1,19 @@
+pub const WIDTH: i32 = 280;
+pub const HEIGHT: i32 = 304;
+pub const TITLE_HEIGHT: i32 = 40;
+pub const ROW_TOP: i32 = 44;
+pub const ROW_HEIGHT: i32 = 36;
+pub const BUTTON_WIDTH: i32 = 40;
+pub const MINIMIZE_LEFT: i32 = WIDTH - 4 - BUTTON_WIDTH * 2;
+pub const CLOSE_LEFT: i32 = WIDTH - 4 - BUTTON_WIDTH;
+
+pub const BACKGROUND: u32 = 0xFAF9F5;
+pub const HOVER: u32 = 0xF0EEE6;
+pub const BORDER: u32 = 0xE3E1D9;
+pub const TEXT: u32 = 0x1F1E1D;
+pub const MUTED: u32 = 0x8A8880;
+pub const ACCENT: u32 = 0xD97757;
+pub const TRACK: u32 = 0xCFCCC2;
+pub const KNOB: u32 = 0xFFFFFF;
+pub const SUCCESS: u32 = 0x5B8C5A;
+pub const DANGER: u32 = 0xC42B1C;
