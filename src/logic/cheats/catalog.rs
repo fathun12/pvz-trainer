@@ -26,24 +26,52 @@ pub const CATALOG: [Cheat; 6] = [
         action: Action::Freeze(Freeze {
             owner: offsets::APP_PROFILE,
             field: offsets::PROFILE_COINS,
-            value: 99999,
+            value: 999999,
         }),
     },
     Cheat {
         name: "Tanpa cooldown",
-        action: Action::Patch(&[Patch {
-            signature: signatures::COOLDOWN,
-            original: &[0x7E, 0x14],
-            patched: &[0x90, 0x90],
-        }]),
+        action: Action::Patch(&[
+            Patch {
+                signature: signatures::COOLDOWN,
+                original: &[0x7E, 0x14],
+                patched: &[0x90, 0x90],
+            },
+            Patch {
+                signature: signatures::POTATO_MINE_TIMER,
+                original: &[0xC7, 0x40, 0x54, 0xDC, 0x05, 0x00, 0x00],
+                patched: &[0xC7, 0x40, 0x54, 0x01, 0x00, 0x00, 0x00],
+            },
+            Patch {
+                signature: signatures::CHOMPER_TIMER,
+                original: &[0xC7, 0x47, 0x54, 0xA0, 0x0F, 0x00, 0x00],
+                patched: &[0xC7, 0x47, 0x54, 0x01, 0x00, 0x00, 0x00],
+            },
+        ]),
     },
     Cheat {
         name: "Instant kill",
-        action: Action::Patch(&[Patch {
-            signature: signatures::ZOMBIE_DAMAGE,
-            original: &[0x2B, 0x6C, 0x24, 0x20],
-            patched: &[0x31, 0xED, 0x90, 0x90],
-        }]),
+        action: Action::Patch(&[
+            Patch {
+                signature: signatures::ZOMBIE_DAMAGE,
+                original: &[0x2B, 0x6C, 0x24, 0x20],
+                patched: &[0x31, 0xED, 0x90, 0x90],
+            },
+            Patch {
+                signature: signatures::ZOMBIE_HELM_DAMAGE,
+                original: &[
+                    0x3B, 0xCE, 0x8B, 0xC1, 0x7C, 0x02, 0x8B, 0xC6, 0x2B, 0xF0, 0x2B, 0xC8,
+                ],
+                patched: &[
+                    0x33, 0xC9, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+                ],
+            },
+            Patch {
+                signature: signatures::ZOMBIE_SHIELD_DAMAGE,
+                original: &[0x3B, 0xFA, 0x8B, 0xC7, 0x7C, 0x02, 0x8B, 0xC2, 0x2B, 0xD0],
+                patched: &[0x8B, 0xC7, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90],
+            },
+        ]),
     },
     Cheat {
         name: "Freeze zombie",

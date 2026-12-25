@@ -18,6 +18,30 @@ pub const ZOMBIE_DAMAGE: Signature = Signature {
     offset: 0,
 };
 
+pub const ZOMBIE_SHIELD_DAMAGE: Signature = Signature {
+    name: "damage perisai",
+    pattern: "8B 54 24 18 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? 29 86 DC 00 00 00",
+    offset: 4,
+};
+
+pub const ZOMBIE_HELM_DAMAGE: Signature = Signature {
+    name: "damage helm",
+    pattern: "?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? 89 74 24 0C 89 8D D0 00 00 00",
+    offset: 0,
+};
+
+pub const POTATO_MINE_TIMER: Signature = Signature {
+    name: "timer potato mine",
+    pattern: "8B 45 08 C7 40 54 ?? ?? 00 00 8B D8 E9",
+    offset: 3,
+};
+
+pub const CHOMPER_TIMER: Signature = Signature {
+    name: "timer chomper",
+    pattern: "C7 47 3C 0D 00 00 00 C7 47 54 ?? ?? 00 00",
+    offset: 7,
+};
+
 pub const ZOMBIE_MOVE: Signature = Signature {
     name: "gerak zombie",
     pattern: "83 7E 24 07 ?? ?? ?? 0F 85 A0 00 00 00",

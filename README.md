@@ -9,9 +9,9 @@ A small external trainer for the Steam version of **Plants vs. Zombies GOTY** (3
 | Hotkey | Feature | Description |
 |---|---|---|
 | F1 | Infinite sun | Holds sun at 9999 |
-| F2 | Infinite coins | Holds the coin value in memory at 99999 |
-| F3 | No cooldown | Seed packets are ready immediately |
-| F4 | Instant kill | Zombies die from a single hit |
+| F2 | Infinite coins | Holds coins at $9,999,990 (999999 in memory) |
+| F3 | No cooldown | Seed packets are ready immediately, Potato Mines arm instantly, and Chompers chew almost instantly |
+| F4 | Instant kill | Zombies die from a single hit, including armored and shield-carrying zombies |
 | F5 | Freeze zombies | Zombies stop walking |
 | F6 | Invincible plants | Plants take no damage from zombie bites |
 
@@ -19,6 +19,7 @@ A small external trainer for the Steam version of **Plants vs. Zombies GOTY** (3
 - Hotkeys work only while the game or the trainer is in the foreground.
 - The trainer reconnects automatically when the game is restarted.
 - Original game bytes are restored when a feature is turned off or the trainer is closed.
+- The Potato Mine and Chomper effects apply to mines planted and meals started after F3 is turned on.
 
 ## Requirements
 
