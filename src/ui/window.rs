@@ -1,31 +1,50 @@
 use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
-use windows_sys::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient};
+use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::Graphics::GdiPlus::{
+    GdiplusShutdown, GdiplusStartup, GdiplusStartupInput,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_SYSTEM_AWARE, GetDpiForSystem, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CS_DROPSHADOW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindowThreadProcessId, HTCAPTION,
-    HTCLIENT, IDC_ARROW, LoadCursorW, MB_ICONERROR, MSG, MessageBoxW, PostQuitMessage,
-    FindWindowW, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_MINIMIZE, SW_RESTORE,
-    SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage,
-    WM_DESTROY, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCHITTEST, WM_PAINT, WM_TIMER, WNDCLASSW,
-    WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_VISIBLE,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use super::canvas::{self, Canvas, wide};
-use super::theme::{BORDER, MINIMIZE_LEFT, TITLE_HEIGHT};
+use super::canvas::Canvas;
+use super::controls::{HEIGHT, TITLE_HEIGHT, WIDTH, zone_at};
 use crate::logic::error::{Error, Result};
 
 const CLASS: &str = "PvzTrainer";
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+pub struct GdiPlus(usize);
+
+impl GdiPlus {
+    pub fn start() -> Result<Self> {
+        let mut token = 0;
+        let mut input: GdiplusStartupInput = unsafe { std::mem::zeroed() };
+        input.GdiplusVersion = 1;
+        if unsafe { GdiplusStartup(&mut token, &input, null_mut()) } != 0 {
+            return Err(Error::last("memulai GDI+"));
+        }
+        Ok(Self(token))
+    }
+}
+
+impl Drop for GdiPlus {
+    fn drop(&mut self) {
+        unsafe { GdiplusShutdown(self.0) };
+    }
+}
 
 pub fn focus_existing() -> bool {
     let handle = unsafe { FindWindowW(wide(CLASS).as_ptr(), null()) };
@@ -47,33 +66,30 @@ pub enum Event {
     Click(i32, i32),
 }
 
-fn scale() -> f32 {
-    (unsafe { GetDpiForSystem() }) as f32 / 96.0
-}
-
 fn coordinates(lparam: LPARAM) -> (i32, i32) {
     (i32::from(lparam as i16), i32::from((lparam >> 16) as i16))
 }
 
+fn logical(window: HWND, x: i32, y: i32) -> (i32, i32) {
+    let dpi = unsafe { GetDpiForWindow(window) }.max(96) as i32;
+    (x * 96 / dpi, y * 96 / dpi)
+}
+
 pub struct Window {
     handle: HWND,
-    scale: f32,
 }
 
 impl Window {
-    pub fn create(title: &str, width: i32, height: i32) -> Result<Self> {
-        unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE) };
-        let scale = scale();
-        let width = (width as f32 * scale).round() as i32;
-        let height = (height as f32 * scale).round() as i32;
+    pub fn create(title: &str) -> Result<Self> {
+        unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let class = wide(CLASS);
         let instance = unsafe { GetModuleHandleW(null()) };
         let mut info: WNDCLASSW = unsafe { std::mem::zeroed() };
-        info.style = CS_DROPSHADOW;
         info.lpfnWndProc = Some(procedure);
         info.hInstance = instance;
         info.lpszClassName = class.as_ptr();
         info.hCursor = unsafe { LoadCursorW(null_mut(), IDC_ARROW) };
+        info.hIcon = unsafe { LoadIconW(instance, 1 as *const u16) };
 
         if unsafe { RegisterClassW(&info) } == 0 {
             return Err(Error::last("mendaftarkan jendela"));
@@ -84,11 +100,11 @@ impl Window {
                 0,
                 class.as_ptr(),
                 wide(title).as_ptr(),
-                WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE,
-                (GetSystemMetrics(SM_CXSCREEN) - width) / 2,
-                (GetSystemMetrics(SM_CYSCREEN) - height) / 2,
-                width,
-                height,
+                WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX,
+                0,
+                0,
+                0,
+                0,
                 null_mut(),
                 null_mut(),
                 instance,
@@ -98,10 +114,28 @@ impl Window {
         if handle.is_null() {
             return Err(Error::last("membuat jendela"));
         }
-        let window = Self { handle, scale };
-        window.decorate(DWMWA_WINDOW_CORNER_PREFERENCE as u32, DWMWCP_ROUND as u32);
-        window.decorate(DWMWA_BORDER_COLOR as u32, BORDER.swap_bytes() >> 8);
-        Ok(window)
+        let corner = DWMWCP_ROUND;
+        unsafe {
+            DwmSetWindowAttribute(
+                handle,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&raw const corner).cast(),
+                size_of_val(&corner) as u32,
+            );
+            let dpi = GetDpiForWindow(handle) as i32;
+            let (width, height) = (WIDTH * dpi / 96, HEIGHT * dpi / 96);
+            SetWindowPos(
+                handle,
+                null_mut(),
+                (GetSystemMetrics(SM_CXSCREEN) - width) / 2,
+                (GetSystemMetrics(SM_CYSCREEN) - height) / 2,
+                width,
+                height,
+                SWP_NOZORDER,
+            );
+            ShowWindow(handle, SW_SHOW);
+        }
+        Ok(Self { handle })
     }
 
     pub fn run(&self, interval: u32, mut handle: impl FnMut(Event)) {
@@ -109,19 +143,17 @@ impl Window {
         let mut message: MSG = unsafe { std::mem::zeroed() };
         while unsafe { GetMessageW(&mut message, null_mut(), 0, 0) } > 0 {
             let own = message.hwnd == self.handle;
+            let (x, y) = coordinates(message.lParam);
+            let (x, y) = logical(self.handle, x, y);
             match message.message {
                 WM_TIMER if own => handle(Event::Tick),
                 WM_PAINT if own => handle(Event::Paint),
                 WM_MOUSEMOVE if own => {
                     self.track_leave();
-                    let (x, y) = self.logical(message.lParam);
                     handle(Event::Move(x, y));
                 }
                 WM_MOUSELEAVE if own => handle(Event::Leave),
-                WM_LBUTTONUP if own => {
-                    let (x, y) = self.logical(message.lParam);
-                    handle(Event::Click(x, y));
-                }
+                WM_LBUTTONUP if own => handle(Event::Click(x, y)),
                 _ => unsafe {
                     TranslateMessage(&message);
                     DispatchMessageW(&message);
@@ -131,7 +163,21 @@ impl Window {
     }
 
     pub fn paint(&self, draw: impl FnOnce(&Canvas)) {
-        canvas::paint(self.handle, self.scale, draw);
+        unsafe {
+            let mut info: PAINTSTRUCT = std::mem::zeroed();
+            let mut client: RECT = std::mem::zeroed();
+            let screen = BeginPaint(self.handle, &mut info);
+            GetClientRect(self.handle, &mut client);
+            let buffer = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, client.right, client.bottom);
+            let previous = SelectObject(buffer, bitmap);
+            draw(&Canvas { hdc: buffer, dpi: GetDpiForWindow(self.handle) });
+            BitBlt(screen, 0, 0, client.right, client.bottom, buffer, 0, 0, SRCCOPY);
+            SelectObject(buffer, previous);
+            DeleteObject(bitmap);
+            DeleteDC(buffer);
+            EndPaint(self.handle, &info);
+        }
     }
 
     pub fn redraw(&self) {
@@ -153,11 +199,6 @@ impl Window {
         front == self.handle || game == Some(pid)
     }
 
-    fn logical(&self, lparam: LPARAM) -> (i32, i32) {
-        let (x, y) = coordinates(lparam);
-        ((x as f32 / self.scale) as i32, (y as f32 / self.scale) as i32)
-    }
-
     fn track_leave(&self) {
         let mut event = TRACKMOUSEEVENT {
             cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
@@ -166,17 +207,6 @@ impl Window {
             dwHoverTime: 0,
         };
         unsafe { TrackMouseEvent(&mut event) };
-    }
-
-    fn decorate(&self, attribute: u32, value: u32) {
-        unsafe {
-            DwmSetWindowAttribute(
-                self.handle,
-                attribute,
-                (&raw const value).cast(),
-                size_of::<u32>() as u32,
-            )
-        };
     }
 }
 
@@ -192,20 +222,35 @@ unsafe extern "system" fn procedure(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    match message {
-        WM_DESTROY => {
-            unsafe { PostQuitMessage(0) };
-            0
+    unsafe {
+        match message {
+            WM_DESTROY => PostQuitMessage(0),
+            WM_ERASEBKGND => return 1,
+            WM_SETTINGCHANGE => {
+                InvalidateRect(window, null(), 0);
+            }
+            WM_NCHITTEST => {
+                let (x, y) = coordinates(lparam);
+                let mut point = POINT { x, y };
+                ScreenToClient(window, &mut point);
+                let (x, y) = logical(window, point.x, point.y);
+                let caption = y < TITLE_HEIGHT && zone_at(x, y).is_none();
+                return (if caption { HTCAPTION } else { HTCLIENT }) as LRESULT;
+            }
+            WM_DPICHANGED => {
+                let area = *(lparam as *const RECT);
+                SetWindowPos(
+                    window,
+                    null_mut(),
+                    area.left,
+                    area.top,
+                    area.right - area.left,
+                    area.bottom - area.top,
+                    SWP_NOZORDER,
+                );
+            }
+            _ => return DefWindowProcW(window, message, wparam, lparam),
         }
-        WM_NCHITTEST => {
-            let (x, y) = coordinates(lparam);
-            let mut point = POINT { x, y };
-            unsafe { ScreenToClient(window, &mut point) };
-            let scale = scale();
-            let caption = (point.y as f32) < TITLE_HEIGHT as f32 * scale
-                && (point.x as f32) < MINIMIZE_LEFT as f32 * scale;
-            (if caption { HTCAPTION } else { HTCLIENT }) as LRESULT
-        }
-        _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+        0
     }
 }

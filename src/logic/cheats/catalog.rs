@@ -8,13 +8,13 @@ pub enum Action {
 }
 
 pub struct Cheat {
-    pub name: &'static str,
+    pub name: [&'static str; 2],
     pub action: Action,
 }
 
 pub const CATALOG: [Cheat; 6] = [
     Cheat {
-        name: "Sun tak terbatas",
+        name: ["Sun tak terbatas", "Infinite sun"],
         action: Action::Freeze(Freeze {
             owner: offsets::APP_BOARD,
             field: offsets::BOARD_SUN,
@@ -22,7 +22,7 @@ pub const CATALOG: [Cheat; 6] = [
         }),
     },
     Cheat {
-        name: "Coin tak terbatas",
+        name: ["Coin tak terbatas", "Infinite coins"],
         action: Action::Freeze(Freeze {
             owner: offsets::APP_PROFILE,
             field: offsets::PROFILE_COINS,
@@ -30,7 +30,7 @@ pub const CATALOG: [Cheat; 6] = [
         }),
     },
     Cheat {
-        name: "Tanpa cooldown",
+        name: ["Tanpa cooldown", "No cooldown"],
         action: Action::Patch(&[
             Patch {
                 signature: signatures::COOLDOWN,
@@ -50,7 +50,7 @@ pub const CATALOG: [Cheat; 6] = [
         ]),
     },
     Cheat {
-        name: "Instant kill",
+        name: ["Instant kill", "Instant kill"],
         action: Action::Patch(&[
             Patch {
                 signature: signatures::ZOMBIE_DAMAGE,
@@ -74,7 +74,7 @@ pub const CATALOG: [Cheat; 6] = [
         ]),
     },
     Cheat {
-        name: "Freeze zombie",
+        name: ["Freeze zombie", "Freeze zombies"],
         action: Action::Patch(&[Patch {
             signature: signatures::ZOMBIE_MOVE,
             original: &[0xD9, 0x5E, 0x2C],
@@ -82,7 +82,7 @@ pub const CATALOG: [Cheat; 6] = [
         }]),
     },
     Cheat {
-        name: "Tanaman kebal",
+        name: ["Tanaman kebal", "Invincible plants"],
         action: Action::Patch(&[
             Patch {
                 signature: signatures::PLANT_BITE,

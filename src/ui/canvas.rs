@@ -1,180 +1,183 @@
 use std::ptr::null_mut;
+use windows_sys::Win32::Foundation::RECT;
+use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::Graphics::GdiPlus::*;
+use windows_sys::Win32::UI::Shell::SHCreateMemStream;
 
-use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, CLEARTYPE_QUALITY, CreateCompatibleBitmap, CreateCompatibleDC,
-    CreateFontIndirectW, DeleteDC, DeleteObject, DrawTextW, EndPaint, HDC, HGDIOBJ, LOGFONTW,
-    PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
-};
-use windows_sys::Win32::Graphics::GdiPlus::{
-    FillModeAlternate, GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath,
-    GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath,
-    GdipDeletePen, GdipDrawLine, GdipFillEllipse, GdipFillPath, GdipGraphicsClear,
-    GdipScaleWorldTransform, GdipSetPixelOffsetMode, GdipSetSmoothingMode, GdiplusShutdown,
-    GdiplusStartup, GdiplusStartupInput, GpGraphics, GpPath, GpPen, GpSolidFill,
-    MatrixOrderPrepend, PixelOffsetModeHalf, SmoothingModeAntiAlias, UnitPixel,
-};
-use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
-
-use crate::logic::error::{Error, Result};
-
-pub fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain([0]).collect()
+#[derive(Clone, Copy)]
+pub struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
 }
 
-fn argb(color: u32) -> u32 {
-    0xFF00_0000 | color
-}
+impl Area {
+    pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
+        Self { x, y, w, h }
+    }
 
-fn colorref(color: u32) -> u32 {
-    color.swap_bytes() >> 8
-}
-
-pub struct GdiPlus(usize);
-
-impl GdiPlus {
-    pub fn start() -> Result<Self> {
-        let mut token = 0;
-        let mut input: GdiplusStartupInput = unsafe { std::mem::zeroed() };
-        input.GdiplusVersion = 1;
-        if unsafe { GdiplusStartup(&mut token, &input, null_mut()) } != 0 {
-            return Err(Error::last("memulai GDI+"));
-        }
-        Ok(Self(token))
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        (self.x..self.x + self.w).contains(&x) && (self.y..self.y + self.h).contains(&y)
     }
 }
 
-impl Drop for GdiPlus {
-    fn drop(&mut self) {
-        unsafe { GdiplusShutdown(self.0) };
+#[derive(Clone, Copy)]
+pub enum Font {
+    Title,
+    Body,
+    Small,
+    Icon,
+}
+
+pub struct Picture(*mut GpBitmap);
+
+impl Picture {
+    pub fn load(bytes: &[u8]) -> Self {
+        let mut bitmap = null_mut();
+        unsafe {
+            let stream = SHCreateMemStream(bytes.as_ptr(), bytes.len() as u32);
+            GdipCreateBitmapFromStream(stream, &mut bitmap);
+        }
+        Self(bitmap)
     }
 }
 
 pub struct Canvas {
-    dc: HDC,
-    graphics: *mut GpGraphics,
-    font: HGDIOBJ,
-    previous_font: HGDIOBJ,
-    scale: f32,
+    pub hdc: HDC,
+    pub dpi: u32,
+}
+
+const fn colorref(rgb: u32) -> u32 {
+    rgb.swap_bytes() >> 8
 }
 
 impl Canvas {
-    fn new(dc: HDC, scale: f32) -> Self {
-        let mut info: LOGFONTW = unsafe { std::mem::zeroed() };
-        info.lfHeight = -(13.0 * scale).round() as i32;
-        info.lfWeight = 400;
-        info.lfQuality = CLEARTYPE_QUALITY;
-        for (target, source) in info.lfFaceName.iter_mut().zip(wide("Segoe UI")) {
-            *target = source;
+    pub fn px(&self, value: i32) -> i32 {
+        value * self.dpi as i32 / 96
+    }
+
+    fn rect(&self, area: Area) -> RECT {
+        RECT {
+            left: self.px(area.x),
+            top: self.px(area.y),
+            right: self.px(area.x + area.w),
+            bottom: self.px(area.y + area.h),
         }
-        let mut graphics = null_mut();
+    }
+
+    pub fn fill(&self, area: Area, color: u32) {
+        let rect = self.rect(area);
         unsafe {
-            let font = CreateFontIndirectW(&info);
-            let previous_font = SelectObject(dc, font);
-            SetBkMode(dc, TRANSPARENT as _);
-            GdipCreateFromHDC(dc, &mut graphics);
-            GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias);
+            let brush = CreateSolidBrush(colorref(color));
+            FillRect(self.hdc, &rect, brush);
+            DeleteObject(brush);
+        }
+    }
+
+    pub fn image(&self, area: Area, picture: &Picture) {
+        let rect = self.rect(area);
+        unsafe {
+            let mut graphics = null_mut();
+            GdipCreateFromHDC(self.hdc, &mut graphics);
+            GdipSetInterpolationMode(graphics, InterpolationModeHighQualityBicubic);
             GdipSetPixelOffsetMode(graphics, PixelOffsetModeHalf);
-            GdipScaleWorldTransform(graphics, scale, scale, MatrixOrderPrepend);
-            Self {
-                dc,
+            GdipDrawImageRectI(
                 graphics,
-                font,
-                previous_font,
-                scale,
-            }
+                picture.0.cast(),
+                rect.left,
+                rect.top,
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+            );
+            GdipDeleteGraphics(graphics);
         }
     }
 
-    pub fn clear(&self, color: u32) {
-        unsafe { GdipGraphicsClear(self.graphics, argb(color)) };
+    pub fn shade(&self, area: Area, alpha: u8) {
+        let rect = self.rect(area);
+        unsafe {
+            let mut graphics = null_mut();
+            let mut brush = null_mut();
+            GdipCreateFromHDC(self.hdc, &mut graphics);
+            GdipCreateSolidFill(u32::from(alpha) << 24, &mut brush);
+            GdipFillRectangleI(
+                graphics,
+                brush.cast(),
+                rect.left,
+                rect.top,
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+            );
+            GdipDeleteBrush(brush.cast());
+            GdipDeleteGraphics(graphics);
+        }
     }
 
-    pub fn round_rect(&self, x: f32, y: f32, width: f32, height: f32, radius: f32, color: u32) {
-        let size = radius * 2.0;
-        let right = x + width - size;
-        let bottom = y + height - size;
-        let mut path: *mut GpPath = null_mut();
+    pub fn round(&self, area: Area, radius: i32, color: u32) {
+        let rect = self.rect(area);
+        let d = self.px(radius * 2).max(1);
+        let (left, top) = (rect.left, rect.top);
+        let (right, bottom) = (rect.right - d, rect.bottom - d);
         unsafe {
+            let mut graphics = null_mut();
+            let mut path = null_mut();
+            let mut brush = null_mut();
+            GdipCreateFromHDC(self.hdc, &mut graphics);
+            GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias);
             GdipCreatePath(FillModeAlternate, &mut path);
-            for (left, top, start) in [
-                (x, y, 180.0),
-                (right, y, 270.0),
+            for (x, y, start) in [
+                (left, top, 180.0),
+                (right, top, 270.0),
                 (right, bottom, 0.0),
-                (x, bottom, 90.0),
+                (left, bottom, 90.0),
             ] {
-                GdipAddPathArc(path, left, top, size, size, start, 90.0);
+                GdipAddPathArcI(path, x, y, d, d, start, 90.0);
             }
             GdipClosePathFigure(path);
-        }
-        self.with_brush(color, |brush| unsafe {
-            GdipFillPath(self.graphics, brush.cast(), path);
-        });
-        unsafe { GdipDeletePath(path) };
-    }
-
-    pub fn circle(&self, x: f32, y: f32, radius: f32, color: u32) {
-        let size = radius * 2.0;
-        self.with_brush(color, |brush| unsafe {
-            GdipFillEllipse(self.graphics, brush.cast(), x - radius, y - radius, size, size);
-        });
-    }
-
-    pub fn line(&self, from: (f32, f32), to: (f32, f32), color: u32) {
-        let mut pen: *mut GpPen = null_mut();
-        unsafe {
-            GdipCreatePen1(argb(color), 1.0, UnitPixel, &mut pen);
-            GdipDrawLine(self.graphics, pen, from.0, from.1, to.0, to.1);
-            GdipDeletePen(pen);
+            GdipCreateSolidFill(0xFF00_0000 | color, &mut brush);
+            GdipFillPath(graphics, brush.cast(), path);
+            GdipDeleteBrush(brush.cast());
+            GdipDeletePath(path);
+            GdipDeleteGraphics(graphics);
         }
     }
 
-    pub fn text(&self, text: &str, area: [i32; 4], color: u32, format: u32) {
-        let [left, top, right, bottom] = area.map(|value| (value as f32 * self.scale) as i32);
-        let mut rect = RECT {
-            left,
-            top,
-            right,
-            bottom,
+    pub fn text(&self, area: Area, value: &str, font: Font, color: u32, centered: bool) {
+        let (face, size, weight) = match font {
+            Font::Title => ("Georgia", 26, 400),
+            Font::Body => ("Segoe UI", 15, 400),
+            Font::Small => ("Segoe UI", 12, 400),
+            Font::Icon => ("Segoe MDL2 Assets", 10, 400),
         };
-        unsafe {
-            SetTextColor(self.dc, colorref(color));
-            DrawTextW(self.dc, wide(text).as_ptr(), -1, &mut rect, format);
+        if value.is_empty() {
+            return;
         }
-    }
-
-    fn with_brush(&self, color: u32, paint: impl FnOnce(*mut GpSolidFill)) {
-        let mut brush = null_mut();
-        unsafe { GdipCreateSolidFill(argb(color), &mut brush) };
-        paint(brush);
-        unsafe { GdipDeleteBrush(brush.cast()) };
-    }
-}
-
-impl Drop for Canvas {
-    fn drop(&mut self) {
+        let wide: Vec<u16> = value.encode_utf16().collect();
+        let mut rect = self.rect(area);
+        let align = if centered { DT_CENTER } else { DT_LEFT };
         unsafe {
-            GdipDeleteGraphics(self.graphics);
-            SelectObject(self.dc, self.previous_font);
-            DeleteObject(self.font);
+            let mut spec: LOGFONTW = std::mem::zeroed();
+            spec.lfHeight = -self.px(size);
+            spec.lfWeight = weight;
+            spec.lfCharSet = DEFAULT_CHARSET;
+            spec.lfQuality = CLEARTYPE_QUALITY;
+            for (slot, unit) in spec.lfFaceName.iter_mut().zip(face.encode_utf16()) {
+                *slot = unit;
+            }
+            let handle = CreateFontIndirectW(&spec);
+            let previous = SelectObject(self.hdc, handle);
+            SetBkMode(self.hdc, TRANSPARENT as _);
+            SetTextColor(self.hdc, colorref(color));
+            DrawTextW(
+                self.hdc,
+                wide.as_ptr(),
+                wide.len() as i32,
+                &mut rect,
+                align | DT_VCENTER | DT_SINGLELINE,
+            );
+            SelectObject(self.hdc, previous);
+            DeleteObject(handle);
         }
-    }
-}
-
-pub fn paint(window: HWND, scale: f32, draw: impl FnOnce(&Canvas)) {
-    let mut info: PAINTSTRUCT = unsafe { std::mem::zeroed() };
-    let mut area: RECT = unsafe { std::mem::zeroed() };
-    unsafe {
-        let screen = BeginPaint(window, &mut info);
-        GetClientRect(window, &mut area);
-        let memory = CreateCompatibleDC(screen);
-        let bitmap = CreateCompatibleBitmap(screen, area.right, area.bottom);
-        let previous = SelectObject(memory, bitmap);
-        draw(&Canvas::new(memory, scale));
-        BitBlt(screen, 0, 0, area.right, area.bottom, memory, 0, 0, SRCCOPY);
-        SelectObject(memory, previous);
-        DeleteObject(bitmap);
-        DeleteDC(memory);
-        EndPaint(window, &info);
     }
 }

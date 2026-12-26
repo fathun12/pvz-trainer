@@ -7,8 +7,15 @@ use super::process::module;
 
 pub const CHEAT_COUNT: usize = CATALOG.len();
 
-pub fn cheat_name(index: usize) -> &'static str {
-    CATALOG[index].name
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Lang {
+    #[default]
+    Id,
+    En,
+}
+
+pub fn cheat_name(index: usize, lang: Lang) -> &'static str {
+    CATALOG[index].name[lang as usize]
 }
 
 pub struct App {

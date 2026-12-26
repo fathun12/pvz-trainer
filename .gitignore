@@ -1,3 +1,4 @@
 /target
 SPEC*.md
+/dist/
 /dist
